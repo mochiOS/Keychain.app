@@ -2497,6 +2497,7 @@ version = "2.0.0"
 dependencies = [
  "bytemuck",
  "cosmic-text",
+ "flate2",
  "image",
  "mochi-user-platform",
  "mochi-user-syscall",
