@@ -20,4 +20,4 @@ resources = ["appicon.png"]
 [[binary]]
 path = "/system/applications/Keychain.app/entry.elf"
 kind = "application"
-requires = ["ipc.client", "ipc.server", "window.create", "keychain.access", "keychain.manage", "process.inspect"]
+requires = ["ipc.client", "ipc.server", "window.create", "settings.read", "keychain.access", "keychain.manage", "process.inspect"]
