@@ -6,6 +6,7 @@ use appcore::viewkit::{
 };
 use appcore::{
     keychain::{Application, Error, Item, ItemId, Keychain, Secret, Status},
+    localization::Language,
     prelude::*,
 };
 use std::{
@@ -134,6 +135,7 @@ struct Model {
     last_refresh: Instant,
 }
 struct Core {
+    language: Language,
     model: RefCell<Model>,
     pending: Rc<Cell<Option<Action>>>,
     buttons: RefCell<BTreeMap<Action, ButtonInteractionState>>,
@@ -273,7 +275,7 @@ impl Core {
         let item = m
             .selected
             .and_then(|id| m.items.iter().find(|i| i.id == id));
-        let mut picker = Picker::new("Allow Application…");
+        let mut picker = Picker::new(self.language.text("Allow Application…", "アプリのアクセスを許可…"));
         if let Some(item) = item {
             for (n, a) in m.apps.iter().enumerate() {
                 if *a == item.owner || item.grants.contains(a) {
@@ -452,9 +454,10 @@ impl Core {
     }
 }
 impl KeychainView {
-    pub fn new() -> Self {
+    pub fn new(language: Language) -> Self {
         let pending = Rc::new(Cell::new(None));
         let core = Rc::new(Core {
+            language,
             model: RefCell::new(Model {
                 status: None,
                 items: vec![],
@@ -473,22 +476,27 @@ impl KeychainView {
             focused: Cell::new(true),
             exposure_generation: Cell::new(0),
             worker_generation: Cell::new(0),
-            query: Field::new("Search items", false, pending.clone()),
-            password: Field::new("Vault password", true, pending.clone()),
-            confirm: Field::new("Enter again", true, pending.clone()),
-            service: Field::new("Service name", false, pending.clone()),
-            account: Field::new("Account name", false, pending.clone()),
-            label: Field::new("Label", false, pending.clone()),
-            value: Field::new("Secret", true, pending.clone()),
+            query: Field::new(language.text("Search items", "項目を検索"), false, pending.clone()),
+            password: Field::new(language.text("Vault password", "保管庫のパスワード"), true, pending.clone()),
+            confirm: Field::new(language.text("Enter again", "もう一度入力"), true, pending.clone()),
+            service: Field::new(language.text("Service name", "サービス名"), false, pending.clone()),
+            account: Field::new(language.text("Account name", "アカウント名"), false, pending.clone()),
+            label: Field::new(language.text("Label", "ラベル"), false, pending.clone()),
+            value: Field::new(language.text("Secret", "秘密情報"), true, pending.clone()),
             scroll: ScrollState::new(),
             detail_scroll: ScrollState::new(),
-            grant_picker: RefCell::new(Picker::new("Allow Application…")),
+            grant_picker: RefCell::new(Picker::new(language.text("Allow Application…", "アプリのアクセスを許可…"))),
             form_scroll: ScrollState::new(),
         });
         core.start(Job::Refresh);
         Self { core }
     }
+    pub(crate) fn title(&self) -> &'static str {
+        self.core.language.text("Keychain", "キーチェーン")
+    }
+
     fn toolbar(&self) -> ActionToolbar<Action> {
+        let language = self.core.language;
         let busy = self.core.worker.borrow().is_some();
         let login_managed = self
             .core
@@ -497,18 +505,18 @@ impl KeychainView {
             .status
             .is_some_and(|status| status.login_managed);
         let mut toolbar = ActionToolbar::new(self.core.toolbar.clone())
-            .title("Keychain")
+            .title(self.title())
             .trailing(
                 Action::New,
                 self.core
-                    .button("Add Item", Action::New)
+                    .button(language.text("Add Item", "項目を追加"), Action::New)
                     .leading_symbol(SymbolName::Plus)
                     .enabled(!busy),
             )
             .trailing(
                 Action::Refresh,
                 self.core
-                    .button("Refresh", Action::Refresh)
+                    .button(language.text("Refresh", "更新"), Action::Refresh)
                     .leading_symbol(SymbolName::Refresh)
                     .enabled(!busy),
             );
@@ -516,18 +524,19 @@ impl KeychainView {
             toolbar = toolbar
                 .trailing(
                     Action::Lock,
-                    self.core.button("Lock", Action::Lock).enabled(!busy),
+                    self.core.button(language.text("Lock", "ロック"), Action::Lock).enabled(!busy),
                 )
                 .trailing(
                     Action::ChangePassword,
                     self.core
-                        .button("Change Password", Action::ChangePassword)
+                        .button(language.text("Change Password", "パスワードを変更"), Action::ChangePassword)
                         .enabled(!busy),
                 );
         }
         toolbar
     }
     fn content(&self) -> Box<dyn View> {
+        let language = self.core.language;
         let m = self.core.model.borrow();
         let mut layout = VStack::new()
             .alignment(StackAlignment::Stretch)
@@ -538,15 +547,15 @@ impl KeychainView {
                     VStack::new()
                         .alignment(StackAlignment::Stretch)
                         .gap(StackGap::Medium)
-                        .child(Text::styled("Keychain", TextRole::TitleSmall))
+                        .child(Text::styled(self.title(), TextRole::TitleSmall))
                         .child(Text::body(if self.core.worker.borrow().is_some() {
-                            "Checking your vault…"
+                            language.text("Checking your vault…", "保管庫を確認しています…")
                         } else {
-                            "Unable to connect to the keychain service."
+                            language.text("Unable to connect to the keychain service.", "キーチェーンのサービスに接続できませんでした。")
                         }))
                         .child(
                             self.core
-                                .button("Retry", Action::Refresh)
+                                .button(language.text("Retry", "再試行"), Action::Refresh)
                                 .enabled(self.core.worker.borrow().is_none())
                                 .layout()
                                 .flex_grow(0.0),
@@ -599,7 +608,7 @@ impl KeychainView {
                     Theme::current().spacing.small,
                 )
                 .content(
-                    Text::caption(error_text(error)).color(Theme::current().colors.destructive),
+                    Text::caption(error_text(error, language)).color(Theme::current().colors.destructive),
                 )
                 .layout()
                 .flex_shrink(0.0),
@@ -608,25 +617,26 @@ impl KeychainView {
         Box::new(Surface::app().content(layout))
     }
     fn form_fields(&self) -> Vec<(&Field, &'static str)> {
+        let language = self.core.language;
         let form = self.core.model.borrow().form;
         match form {
             Form::New => vec![
-                (&self.core.label, "Label"),
-                (&self.core.service, "Service"),
-                (&self.core.account, "Account"),
-                (&self.core.value, "Secret"),
+                (&self.core.label, language.text("Label", "ラベル")),
+                (&self.core.service, language.text("Service", "サービス")),
+                (&self.core.account, language.text("Account", "アカウント")),
+                (&self.core.value, language.text("Secret", "秘密情報")),
             ],
             Form::Initialize => vec![
-                (&self.core.password, "Password (at least 12 characters)"),
-                (&self.core.confirm, "Confirm password"),
+                (&self.core.password, language.text("Password (at least 12 characters)", "パスワード（12文字以上）")),
+                (&self.core.confirm, language.text("Confirm password", "パスワードを確認")),
             ],
             Form::ChangePassword => vec![
-                (&self.core.password, "Current password"),
-                (&self.core.value, "New password (at least 12 characters)"),
-                (&self.core.confirm, "Confirm password"),
+                (&self.core.password, language.text("Current password", "現在のパスワード")),
+                (&self.core.value, language.text("New password (at least 12 characters)", "新しいパスワード（12文字以上）")),
+                (&self.core.confirm, language.text("Confirm password", "パスワードを確認")),
             ],
             Form::AwaitingLogin => vec![],
-            Form::Unlock => vec![(&self.core.password, "Previous vault password")],
+            Form::Unlock => vec![(&self.core.password, language.text("Previous vault password", "以前の保管庫のパスワード"))],
             _ if self
                 .core
                 .model
@@ -636,56 +646,57 @@ impl KeychainView {
             {
                 vec![]
             }
-            _ => vec![(&self.core.password, "Vault password")],
+            _ => vec![(&self.core.password, language.text("Vault password", "保管庫のパスワード"))],
         }
     }
     fn form_content(&self, theme: &Theme) -> ContentArea<NativeForm<VStack>> {
+        let language = self.core.language;
         let m = self.core.model.borrow();
         let (title, description, submit) = match m.form {
             Form::AwaitingLogin => (
-                "Sign-In Required",
-                "Lock the screen and sign in again with your OS password. Your existing data has not been changed.",
-                "Refresh",
+                language.text("Sign-In Required", "サインインが必要です"),
+                language.text("Lock the screen and sign in again with your OS password. Your existing data has not been changed.", "画面をロックし、OS のパスワードでサインインし直してください。既存のデータはそのままです。"),
+                language.text("Refresh", "更新"),
             ),
             Form::Initialize => (
-                "Create Vault",
-                "Encrypted on this device. This password is separate from sign-in. If you forget it, the vault cannot be recovered.",
-                "Create",
+                language.text("Create Vault", "保管庫を作成"),
+                language.text("Encrypted on this device. This password is separate from sign-in. If you forget it, the vault cannot be recovered.", "保管庫はこのデバイスで暗号化されます。サインインとは別のパスワードです。このパスワードを忘れると保管庫を復元できません。"),
+                language.text("Create", "作成"),
             ),
             Form::Unlock => (
-                "Connect Vault to Sign-In",
-                "Enter your previous vault password once to migrate or recover it. Afterward, OS sign-in unlocks the vault automatically.",
-                "Migrate",
+                language.text("Connect Vault to Sign-In", "保管庫をサインインに連携"),
+                language.text("Enter your previous vault password once to migrate or recover it. Afterward, OS sign-in unlocks the vault automatically.", "移行または復元のため、以前の保管庫のパスワードを入力してください。以降は OS にサインインすると自動でロックが解除されます。"),
+                language.text("Migrate", "移行"),
             ),
             Form::New => (
-                "Add Item",
-                "Keychain owns this item. You can explicitly grant access to other applications.",
-                "Save",
+                language.text("Add Item", "項目を追加"),
+                language.text("Keychain owns this item. You can explicitly grant access to other applications.", "この項目はキーチェーンが所有します。ほかのアプリにアクセスを許可できます。"),
+                language.text("Save", "保存"),
             ),
             Form::Reveal => (
-                "Reveal Secret",
-                "The secret is hidden automatically after 10 seconds or when this window loses focus.",
-                "Reveal",
+                language.text("Reveal Secret", "秘密情報を表示"),
+                language.text("The secret is hidden automatically after 10 seconds or when this window loses focus.", "10秒が経過するか、別のウィンドウに切り替えると、自動で非表示になります。"),
+                language.text("Reveal", "表示"),
             ),
             Form::Delete => (
-                "Delete Item",
-                "This item will be permanently removed from the vault. This cannot be undone.",
-                "Delete",
+                language.text("Delete Item", "項目を削除"),
+                language.text("This item will be permanently removed from the vault. This cannot be undone.", "この項目を保管庫から完全に削除します。この操作は取り消せません。"),
+                language.text("Delete", "削除"),
             ),
             Form::Grant(_) => (
-                "Allow Application Access",
-                "Allow the application with the selected signing identity to retrieve this item.",
-                "Allow",
+                language.text("Allow Application Access", "アプリのアクセスを許可"),
+                language.text("Allow the application with the selected signing identity to retrieve this item.", "選択した署名 ID のアプリに、この項目の取得を許可します。"),
+                language.text("Allow", "許可"),
             ),
             Form::Revoke(_) => (
-                "Revoke Application Access",
-                "Deny future access. Values already received by the app cannot be recalled.",
-                "Revoke",
+                language.text("Revoke Application Access", "アプリのアクセスを取り消す"),
+                language.text("Deny future access. Values already received by the app cannot be recalled.", "今後のアクセスを拒否します。アプリがすでに取得した値は回収できません。"),
+                language.text("Revoke", "取り消す"),
             ),
             Form::ChangePassword => (
-                "Change Password",
-                "The vault will be encrypted again with your new password.",
-                "Change",
+                language.text("Change Password", "パスワードを変更"),
+                language.text("The vault will be encrypted again with your new password.", "新しいパスワードで保管庫を再暗号化します。"),
+                language.text("Change", "変更"),
             ),
             Form::Main => return ContentArea::pane(NativeForm::new(VStack::new())),
         };
@@ -699,9 +710,10 @@ impl KeychainView {
         };
         let description = if let Some(a) = target {
             format!(
-                "{}\nApplication: {}\nSigning identity: {}",
-                description,
+                "{description}\n{}: {}\n{}: {}",
+                language.text("Application", "アプリ"),
                 a.package,
+                language.text("Signing identity", "署名 ID"),
                 a.signer
                     .iter()
                     .map(|b| format!("{b:02x}"))
@@ -731,14 +743,14 @@ impl KeychainView {
         if !matches!(m.form, Form::Initialize | Form::Unlock) {
             actions = actions.child(
                 self.core
-                    .button("Cancel", Action::Cancel)
+                    .button(language.text("Cancel", "キャンセル"), Action::Cancel)
                     .style(ButtonStyle::Ghost)
                     .enabled(!busy),
             );
         }
         actions = actions.child(
             self.core
-                .button(if busy { "Working…" } else { submit }, Action::Submit)
+                .button(if busy { language.text("Working…", "処理中…") } else { submit }, Action::Submit)
                 .style(if m.form == Form::Delete {
                     ButtonStyle::Danger
                 } else {
@@ -856,6 +868,7 @@ impl View for FormContents {
 struct Details(Rc<Core>);
 impl Details {
     fn content(&self) -> ContentArea<VStack> {
+        let language = self.0.language;
         let m = self.0.model.borrow();
         let mut stack = VStack::new()
             .alignment(StackAlignment::Stretch)
@@ -865,14 +878,14 @@ impl Details {
             .and_then(|id| m.items.iter().find(|i| i.id == id))
         else {
             return ContentArea::pane(stack.child(Text::body(
-                "Select an item to view its details, or add a new item.",
+                language.text("Select an item to view its details, or add a new item.", "項目を選択して詳細を表示するか、新しい項目を追加してください。"),
             )));
         };
         stack = stack.child(Text::styled(&item.label, TextRole::TitleSmall));
         for (label, value) in [
-            ("Service", item.service.as_str()),
-            ("Account", item.account.as_str()),
-            ("Owner", item.owner.package.as_str()),
+            (language.text("Service", "サービス"), item.service.as_str()),
+            (language.text("Account", "アカウント"), item.account.as_str()),
+            (language.text("Owner", "所有者"), item.owner.package.as_str()),
         ] {
             stack = stack.child(
                 VStack::new()
@@ -884,13 +897,14 @@ impl Details {
         }
         stack = stack
             .child(Text::caption(format!(
-                "Signing identity: {} · {}",
+                "{}: {} · {}",
+                language.text("Signing identity", "署名 ID"),
                 item.owner
                     .signer
                     .iter()
                     .map(|b| format!("{b:02x}"))
                     .collect::<String>(),
-                origin(item.owner.provenance)
+                origin(item.owner.provenance, language)
             )))
             .child(
                 Text::body(
@@ -900,7 +914,10 @@ impl Details {
                             std::str::from_utf8(s.expose())
                                 .map(str::to_owned)
                                 .unwrap_or_else(|_| {
-                                    format!("Binary secret ({} bytes)", s.expose().len())
+                                    match language {
+                                        Language::English => format!("Binary secret ({} bytes)", s.expose().len()),
+                                        Language::Japanese => format!("バイナリの秘密情報（{} バイト）", s.expose().len()),
+                                    }
                                 })
                         })
                         .unwrap_or_else(|| "••••••••••••".into()),
@@ -912,9 +929,9 @@ impl Details {
                     .gap(StackGap::Small)
                     .child(self.0.button(
                         if m.revealed.is_some() {
-                            "Hide"
+                            language.text("Hide", "非表示")
                         } else {
-                            "Reveal"
+                            language.text("Reveal", "表示")
                         },
                         if m.revealed.is_some() {
                             Action::Hide
@@ -924,17 +941,20 @@ impl Details {
                     ))
                     .child(
                         self.0
-                            .button("Delete", Action::Delete)
+                            .button(language.text("Delete", "削除"), Action::Delete)
                             .style(ButtonStyle::Danger),
                     ),
             )
             .child(Divider::new())
-            .child(Text::caption("Allowed Applications"));
+            .child(Text::caption(language.text("Allowed Applications", "許可したアプリ")));
         for (n, a) in item.grants.iter().enumerate() {
             stack = stack.child(
                 self.0
                     .button(
-                        &format!("Revoke access for {} [{}]", a.package, signer(a)),
+                        &match language {
+                            Language::English => format!("Revoke access for {} [{}]", a.package, signer(a)),
+                            Language::Japanese => format!("{} [{}] のアクセスを取り消す", a.package, signer(a)),
+                        },
                         Action::Revoke(n),
                     )
                     .style(ButtonStyle::Ghost),
@@ -971,26 +991,26 @@ impl View for CachedPicker {
 fn signer(a: &Application) -> String {
     a.signer[..6].iter().map(|b| format!("{b:02x}")).collect()
 }
-fn origin(value: u8) -> &'static str {
+fn origin(value: u8, language: Language) -> &'static str {
     match value {
-        1 => "Built-in application",
-        2 => "Signed application",
-        _ => "Development application",
+        1 => language.text("Built-in application", "組み込みアプリ"),
+        2 => language.text("Signed application", "署名済みアプリ"),
+        _ => language.text("Development application", "開発中のアプリ"),
     }
 }
-fn error_text(e: Error) -> &'static str {
+fn error_text(e: Error, language: Language) -> &'static str {
     match e {
         Error::Authentication => {
-            "The password is incorrect or the vault could not be authenticated."
+            language.text("The password is incorrect or the vault could not be authenticated.", "パスワードが正しくないか、保管庫を認証できませんでした。")
         }
         Error::Invalid => {
-            "Check your entries. A new password must contain at least 12 characters and match the confirmation."
+            language.text("Check your entries. A new password must contain at least 12 characters and match the confirmation.", "入力内容を確認してください。新しいパスワードは12文字以上で、確認欄と一致する必要があります。")
         }
-        Error::Locked => "The vault is locked.",
-        Error::Denied => "This operation is not permitted.",
-        Error::Unavailable => "Unable to connect to the service.",
-        Error::Storage => "The vault could not be saved. Unlock it again before continuing.",
-        _ => "The operation could not be completed. Refresh to check the current state.",
+        Error::Locked => language.text("The vault is locked.", "保管庫はロックされています。"),
+        Error::Denied => language.text("This operation is not permitted.", "この操作は許可されていません。"),
+        Error::Unavailable => language.text("Unable to connect to the service.", "サービスに接続できませんでした。"),
+        Error::Storage => language.text("The vault could not be saved. Unlock it again before continuing.", "保管庫を保存できませんでした。ロックを解除し直してから続けてください。"),
+        _ => language.text("The operation could not be completed. Refresh to check the current state.", "操作を完了できませんでした。更新して現在の状態を確認してください。"),
     }
 }
 struct SearchField(Rc<Core>);
@@ -1013,6 +1033,7 @@ impl View for SearchField {
 struct ItemList(Rc<Core>);
 impl ItemList {
     fn content(&self) -> VStack {
+        let language = self.0.language;
         let m = self.0.model.borrow();
         let query = self.0.query.state.value().to_lowercase();
         let entries: Vec<_> = m
@@ -1053,9 +1074,9 @@ impl ItemList {
             rows = rows.child(
                 Padding::all(Theme::current().spacing.large).content(Text::caption(
                     if query.is_empty() {
-                        "No items in this vault."
+                        language.text("No items in this vault.", "この保管庫に項目はありません。")
                     } else {
-                        "No matching items."
+                        language.text("No matching items.", "一致する項目がありません。")
                     },
                 )),
             );
@@ -1088,6 +1109,26 @@ mod tests {
         platform::PointerButton,
         typography::TextMeasurer,
     };
+    #[test]
+    fn japanese_shows_the_localized_title_toolbar_and_empty_states() {
+        let view = localized_fixture(Language::Japanese);
+        view.core.model.borrow_mut().items.clear();
+        let bounds = r(0., 0., 880., 620.);
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut display = DisplayList::new();
+        let mut measurer = TextMeasurer::new();
+        view.paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut measurer));
+        let rendered: Vec<_> = display.commands().iter().filter_map(|command| match command {
+            DrawCommand::DrawText { command } => Some(command.text.as_str()),
+            _ => None,
+        }).collect();
+        for label in ["キーチェーン", "項目を追加", "この保管庫に項目はありません。",
+                      "項目を選択して詳細を表示するか、新しい項目を追加してください。"] {
+            assert!(rendered.iter().any(|text| text.contains(label)), "{label}: {rendered:?}");
+        }
+        assert_eq!(error_text(Error::Locked, Language::Japanese), "保管庫はロックされています。");
+    }
+
     fn application(name: &str, n: u8) -> Application {
         Application {
             package: name.into(),
@@ -1096,7 +1137,11 @@ mod tests {
         }
     }
     fn fixture() -> KeychainView {
-        let v = KeychainView::new();
+        localized_fixture(Language::English)
+    }
+
+    fn localized_fixture(language: Language) -> KeychainView {
+        let v = KeychainView::new(language);
         v.core.worker.borrow_mut().take();
         let owner = application("org.mochios.mail", 1);
         let other = application("org.mochios.terra", 2);

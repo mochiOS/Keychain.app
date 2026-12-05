@@ -1,5 +1,5 @@
 mod ui;
-use appcore::prelude::*;
+use appcore::{localization::Language, prelude::*};
 struct KeychainApp {
     view: ui::KeychainView,
 }
@@ -7,11 +7,11 @@ impl App for KeychainApp {
     type Body = ui::KeychainView;
     fn new() -> Self {
         Self {
-            view: ui::KeychainView::new(),
+            view: ui::KeychainView::new(Language::current()),
         }
     }
     fn window(&self) -> WindowOptions {
-        WindowOptions::new("Keychain")
+        WindowOptions::new(self.view.title())
             .size(880.0, 620.0)
             .resizable(true)
     }
