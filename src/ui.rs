@@ -592,8 +592,8 @@ impl KeychainView {
                     Scroll::new(self.core.detail_scroll.clone())
                         .content(Details(self.core.clone())),
                 )
-                .flexible_sidebar(160.0, 280.0, 340.0)
-                .minimum_detail_width(320.0)
+                .adaptive_sidebar(&Theme::current())
+                .minimum_detail_width(Theme::current().layout.form_control_width)
                 .sidebar_insets(appcore::viewkit::edge_insets::EdgeInsets::ZERO)
                 .shows_divider(false)
                 .layout()
