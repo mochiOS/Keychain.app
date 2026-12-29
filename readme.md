@@ -25,7 +25,7 @@ Run `mmake preview-keychain` or open the app in `mmake ui`. Both Linux previews
 use disposable encrypted session data and do not store a host login password.
 Previously persistent preview vaults are left untouched. Native login integration,
 password-change crash handling and remaining limitations are described in
-`services/keychain/README.md`. Automatic OS login without password material leaves
+`services/keychain/readme.md`. Automatic OS login without password material leaves
 the vault closed until OS password authentication; it does not create a weaker key.
 
 The supplied revised icon is bundled as `appicon.png`; its original copy is kept
